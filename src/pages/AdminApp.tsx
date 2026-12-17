@@ -139,6 +139,10 @@ function Shell() {
             <SettingsIcon />
             Presentation
           </NavLink>
+          <NavLink to="/admin/opening-hours">
+            <Clock3 />
+            Öppettider
+          </NavLink>
         </nav>
         <button className="nav-signout" onClick={() => signOut(auth)}>
           <LogOut />
@@ -151,6 +155,7 @@ function Shell() {
           <Route path="new" element={<MessageEditor />} />
           <Route path="edit/:id" element={<MessageEditor />} />
           <Route path="settings" element={<SettingsPage />} />
+          <Route path="opening-hours" element={<OpeningHoursPage />} />
         </Routes>
       </div>
     </div>
@@ -720,6 +725,62 @@ function OpeningHoursEditor({
     </section>
   );
 }
+function OpeningHoursPage() {
+  const { settings, messages } = useDisplayData();
+  const [draft, setDraft] = useState<OpeningHours | null>(null);
+  const [status, setStatus] = useState("");
+  const [saving, setSaving] = useState(false);
+  const openingHours = draft ?? settings.openingHours;
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!draft || saving) return;
+    setSaving(true);
+    try {
+      await setDoc(doc(db, "settings", "display"), { openingHours }, { merge: true });
+      setStatus("Öppettiderna är sparade.");
+    } catch {
+      setStatus("Det gick inte att spara öppettiderna. Försök igen.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <>
+      <header className="page-header">
+        <div>
+          <p className="kicker">Informationsskärm</p>
+          <h1>Öppettider</h1>
+        </div>
+      </header>
+      <div className="settings-grid">
+        <form className="editor-card" onSubmit={submit}>
+          <fieldset disabled={saving} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+            <OpeningHoursEditor value={openingHours} onChange={(next) => {
+              setDraft(next);
+              setStatus("");
+            }} />
+          </fieldset>
+          <button className="button primary" disabled={!draft || saving}>
+            {saving ? "Sparar…" : "Spara öppettider"}
+          </button>
+          {status && <span className="save-note" role="status">{status}</span>}
+        </form>
+        <aside className="preview-card preview-open">
+          <div className="preview-label">
+            <span>Förhandsvisning</span>
+            <span>16:9</span>
+          </div>
+          <div className="preview-frame">
+            <DisplayCanvas settings={{ ...settings, openingHours }} messages={messages} preview />
+          </div>
+        </aside>
+      </div>
+    </>
+  );
+}
+
 const VIDEO_JOB_STORAGE_KEY = "sdeskinfo.activeVideoJobId";
 const VIDEO_TRIGGER_URL = import.meta.env.VITE_VIDEO_TRIGGER_URL?.trim();
 
@@ -789,7 +850,11 @@ function SettingsPage() {
   }, [uploadJobId]);
   async function submit(e: FormEvent) {
     e.preventDefault();
-    await setDoc(doc(db, "settings", "display"), form);
+    await setDoc(doc(db, "settings", "display"), {
+      infoFontFamily: form.infoFontFamily,
+      openingHoursFontFamily: form.openingHoursFontFamily,
+      messageRotationTime: form.messageRotationTime,
+    }, { merge: true });
     setSaved(true);
     setTimeout(() => setSaved(false), 2500);
   }
@@ -878,15 +943,14 @@ function SettingsPage() {
         setUploadJobId(jobId);
         void triggerVideoWorkflow();
       }
-      const next: DisplaySettings = {
-        ...form,
+      const next = {
         presentationId,
         presentationName: file.name,
-        presentationType: isVideo ? "video" : "pptx",
+        presentationType: isVideo ? "video" as const : "pptx" as const,
         slides: [],
       };
-      await setDoc(doc(db, "settings", "display"), next);
-      setForm(next);
+      await setDoc(doc(db, "settings", "display"), next, { merge: true });
+      setForm((current) => ({ ...current, ...next }));
       setUploadStatus(
         isVideo
           ? `${file.name} är uppladdad. Den kodas om och publiceras automatiskt inom några minuter.`
@@ -1011,10 +1075,6 @@ function SettingsPage() {
               </label>
             </div>
           </section>
-          <OpeningHoursEditor
-            value={form.openingHours}
-            onChange={(openingHours) => setForm({ ...form, openingHours })}
-          />
           <div className="two-col">
             <label>
               Rotationstid för informationsmeddelanden (sekunder)
