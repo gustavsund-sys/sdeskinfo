@@ -43,6 +43,7 @@ import {
 } from "react-router-dom";
 import { auth, db } from "../firebase";
 import { useDisplayData } from "../hooks/useFirestoreData";
+import { getOpeningStatus } from "../lib/openingHours";
 import {
   activeAt,
   localInput,
@@ -184,13 +185,14 @@ function useHeartbeatStatus() {
   };
 }
 function Dashboard() {
-  const { messages } = useDisplayData();
+  const { messages, settings } = useDisplayData();
   const { lastSeen, online } = useHeartbeatStatus();
   const [now, setNow] = useState(new Date());
   useEffect(() => {
     const id = setInterval(() => setNow(new Date()), 15000);
     return () => clearInterval(id);
   }, []);
+  const openingStatus = getOpeningStatus(settings.openingHours, now);
   const active = messages.filter((m) => activeAt(m, now));
   const upcoming = messages
     .filter((m) => upcomingAt(m, now))
@@ -222,6 +224,19 @@ function Dashboard() {
           {online ? "Kontakt" : "Ingen kontakt"}
         </span>
       </section>
+      <section className="status-card">
+        <div className={`status-icon ${openingStatus.isOpen ? "online" : "offline"}`}>
+          <Clock3 aria-hidden="true" />
+        </div>
+        <div>
+          <p className="card-label">Service desk</p>
+          <h2>{openingStatus.status}</h2>
+          <p>{openingStatus.detail}</p>
+        </div>
+        <Link className="button secondary" to="/admin/opening-hours">
+          Öppettider
+        </Link>
+      </section>
       <MessageSection
         title="Just nu"
         empty="Ingen information visas just nu."
@@ -235,6 +250,21 @@ function Dashboard() {
     </>
   );
 }
+const messageDateTime = new Intl.DateTimeFormat("sv-SE", {
+  dateStyle: "short",
+  timeStyle: "short",
+  timeZone: "Europe/Stockholm",
+});
+
+function messageInterval(message: ServiceMessage) {
+  const start = toDate(message.startAt);
+  const end = toDate(message.endAt);
+  if (!start) return "Starttid saknas";
+  return end
+    ? `${messageDateTime.format(start)} – ${messageDateTime.format(end)}`
+    : `Från ${messageDateTime.format(start)} (tills vidare)`;
+}
+
 function MessageSection({
   title,
   empty,
@@ -264,7 +294,7 @@ function MessageSection({
                   <span>{m.type}</span>
                   <span>{m.priority}</span>
                   <span>
-                    <Clock3 /> {swedishTime(toDate(m.startAt))}
+                    <Clock3 aria-hidden="true" /> {messageInterval(m)}
                   </span>
                 </div>
                 <h3>{m.title}</h3>
